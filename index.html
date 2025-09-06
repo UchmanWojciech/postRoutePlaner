@@ -1,46 +1,460 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pl">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Planer trasy - Listonosz</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="styles.css" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optymalizator Trasy Listonosza</title>
+    
+    <!-- Tailwind CSS do stylizacji interfejsu -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Biblioteka Leaflet do wyświetlania map OpenStreetMap -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Czcionka Inter dla lepszej czytelności -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        /* --- Ta sekcja odpowiada plikowi styles.css --- */
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden; /* Zapobiega podwójnym paskom przewijania */
+        }
+        
+        #map {
+            height: 100%;
+            width: 100%;
+            border-radius: 0.5rem;
+            z-index: 10;
+        }
+
+        /* Stylizacja niestandardowych ikon markerów w Leaflet */
+        .custom-marker-icon {
+            background-color: #3b82f6; /* bg-blue-500 */
+            color: white;
+            border-radius: 50%;
+            width: 2.25rem;
+            height: 2.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 1rem;
+            border: 2px solid white;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        
+        /* Stylizacja animacji ładowania */
+        .loader {
+            border: 5px solid #f3f3f3; /* Light grey */
+            border-top: 5px solid #3498db; /* Blue */
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
 </head>
-<body>
-  <div id="sidebar">
-    <h2>Planer trasy — Listonosz</h2>
-    <p class="small">Wpisz adresy, a aplikacja spróbuje znaleźć najkrótszą trasę (TSP) i wyświetli ją na mapie.</p>
+<body class="bg-slate-100">
 
-    <div class="addr-row">
-      <input id="address-input" placeholder="Wpisz adres (np. ulica, miasto)" />
-      <button id="add-btn" class="btn">Dodaj</button>
+    <!-- --- Ta sekcja odpowiada plikowi index.html --- -->
+    <div class="flex flex-col md:flex-row h-screen max-w-7xl mx-auto p-4 gap-4">
+
+        <!-- Panel sterowania (lewa strona na desktopie, góra na mobilce) -->
+        <aside class="w-full md:w-1/3 lg:w-1/4 bg-white rounded-lg shadow-md p-4 flex flex-col">
+            <header class="mb-4 pb-4 border-b">
+                <h1 class="text-2xl font-bold text-slate-800">Planer Trasy</h1>
+                <p class="text-sm text-slate-500">Dodaj adresy, a my znajdziemy najkrótszą drogę.</p>
+            </header>
+
+            <!-- Formularz dodawania adresu -->
+            <form id="address-form" class="flex gap-2 mb-4">
+                <input type="text" id="address-input" placeholder="Np. Rzeszów 1" class="flex-grow p-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:outline-none transition" required>
+                <button type="submit" class="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition-colors shadow font-semibold">Dodaj</button>
+            </form>
+
+            <!-- Lista adresów -->
+            <div class="flex-grow overflow-y-auto mb-4">
+                <h2 class="text-lg font-semibold text-slate-700 mb-2">Lista adresów:</h2>
+                <ul id="address-list" class="space-y-2">
+                    <!-- Adresy będą dodawane dynamicznie przez JavaScript -->
+                    <li id="empty-list-info" class="text-center text-slate-400 p-4">Brak dodanych adresów.</li>
+                </ul>
+            </div>
+
+            <!-- Przyciski akcji -->
+            <div class="mt-auto pt-4 border-t space-y-2">
+                 <button id="calculate-route-btn" class="w-full bg-green-500 text-white py-2 px-4 rounded-md hover:bg-green-600 transition-colors shadow font-bold disabled:bg-gray-300 disabled:cursor-not-allowed">
+                    Oblicz trasę
+                </button>
+                <button id="google-maps-btn" class="w-full bg-amber-500 text-white py-2 px-4 rounded-md hover:bg-amber-600 transition-colors shadow font-bold disabled:bg-gray-300 disabled:cursor-not-allowed">
+                    Otwórz w Google Maps
+                </button>
+            </div>
+        </aside>
+
+        <!-- Mapa (prawa strona na desktopie, dół na mobilce) -->
+        <main class="w-full md:w-2/3 lg:w-3/4 bg-white rounded-lg shadow-md relative overflow-hidden">
+            <div id="map"></div>
+            <!-- Loader -->
+            <div id="loader-overlay" class="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center hidden z-20">
+                <div class="loader"></div>
+            </div>
+        </main>
+
     </div>
 
-    <div class="controls">
-      <button id="route-btn" class="btn btn-primary">Wyznacz najkrótszą trasę</button>
-      <button id="clear-btn" class="btn">Wyczyść</button>
-      <button id="export-gpx" class="btn">Eksport GPX</button>
-    </div>
+    <script type="module">
+    // --- Ta sekcja odpowiada plikowi app.js ---
 
-    <div>
-      <label><input type="checkbox" id="start-at-current" /> Rozpocznij od mojej lokalizacji (geolokacja)</label>
-    </div>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- Inicjalizacja zmiennych i stanu aplikacji ---
+        const state = {
+            addresses: [], // { id: number, text: string, coords: { lat: number, lon: number } | null }
+            routeLayer: null,
+            markers: [],
+            optimizedOrder: [],
+            routeGeometry: null, // Przechowuje geometrię trasy
+        };
 
-    <div class="list">
-      <h3>Lista adresów</h3>
-      <ol id="addr-list"></ol>
-    </div>
+        // --- Referencje do elementów DOM ---
+        const addressForm = document.getElementById('address-form');
+        const addressInput = document.getElementById('address-input');
+        const addressList = document.getElementById('address-list');
+        const emptyListInfo = document.getElementById('empty-list-info');
+        const calculateRouteBtn = document.getElementById('calculate-route-btn');
+        const googleMapsBtn = document.getElementById('google-maps-btn');
+        const loaderOverlay = document.getElementById('loader-overlay');
 
-    <div class="route-details">
-      <h3>Szczegóły trasy</h3>
-      <div id="route-info" class="small">Brak wyznaczonej trasy.</div>
-    </div>
-  </div>
+        // --- Inicjalizacja mapy Leaflet ---
+        const map = L.map('map').setView([52.237, 21.017], 6); // Centrum Polski
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }).addTo(map);
 
-  <div id="map"></div>
+        // --- Funkcje pomocnicze i Logika Aplikacji ---
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js"></script>
+        /**
+         * Pokazuje lub ukrywa loader
+         * @param {boolean} show - true, aby pokazać; false, aby ukryć
+         */
+        const toggleLoader = (show) => {
+            loaderOverlay.classList.toggle('hidden', !show);
+        };
+
+        /**
+         * Odświeża widok listy adresów w DOM
+         */
+        const renderAddressList = () => {
+            addressList.innerHTML = '';
+            
+            const addressesToRender = state.optimizedOrder.length > 0 ? state.optimizedOrder : state.addresses;
+
+            if (addressesToRender.length === 0) {
+                addressList.appendChild(emptyListInfo);
+                emptyListInfo.classList.remove('hidden');
+            } else {
+                emptyListInfo.classList.add('hidden');
+                addressesToRender.forEach((address, index) => {
+                    const li = document.createElement('li');
+                    li.className = 'flex items-center justify-between p-2 bg-slate-50 rounded-md shadow-sm';
+                    
+                    const addressText = document.createElement('span');
+                    addressText.className = 'text-slate-800';
+                    addressText.textContent = `${index + 1}. ${address.text}`;
+                    li.appendChild(addressText);
+                    
+                    const removeBtn = document.createElement('button');
+                    removeBtn.innerHTML = '&times;';
+                    removeBtn.className = 'text-red-500 font-bold text-xl hover:text-red-700 px-2';
+                    removeBtn.onclick = () => removeAddress(address.id);
+                    li.appendChild(removeBtn);
+
+                    addressList.appendChild(li);
+                });
+            }
+            updateButtonStates();
+        };
+
+        /**
+         * Aktualizuje stan przycisków (aktywny/nieaktywny)
+         */
+        const updateButtonStates = () => {
+            calculateRouteBtn.disabled = state.addresses.length < 2;
+            googleMapsBtn.disabled = state.optimizedOrder.length < 1;
+        };
+
+        /**
+         * Dodaje nowy adres do listy
+         * @param {string} addressText - Tekst adresu
+         */
+        const addAddress = (addressText) => {
+            const newAddress = {
+                id: Date.now(),
+                text: addressText,
+                coords: null,
+            };
+            state.addresses.push(newAddress);
+            resetRoute();
+            renderAddressList();
+        };
+
+        /**
+         * Usuwa adres z listy
+         * @param {number} addressId - ID adresu do usunięcia
+         */
+        const removeAddress = (addressId) => {
+            state.addresses = state.addresses.filter(addr => addr.id !== addressId);
+            resetRoute();
+            renderAddressList();
+        };
+        
+        /**
+         * Resetuje obliczoną trasę i jej wizualizację
+         */
+        const resetRoute = () => {
+            state.optimizedOrder = [];
+            state.routeGeometry = null;
+            clearMapLayers();
+            updateButtonStates();
+        };
+
+        /**
+         * Usuwa warstwy trasy i markerów z mapy
+         */
+        const clearMapLayers = () => {
+            if (state.routeLayer) {
+                map.removeLayer(state.routeLayer);
+                state.routeLayer = null;
+            }
+            state.markers.forEach(marker => map.removeLayer(marker));
+            state.markers = [];
+        };
+
+        /**
+         * Konwertuje adres na współrzędne geograficzne używając API Nominatim
+         * @param {string} address - Adres do geokodowania
+         * @returns {Promise<{lat: number, lon: number} | null>}
+         */
+        const geocodeAddress = async (address) => {
+            const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(address)}&format=json&limit=1&countrycodes=pl`;
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+                if (data && data.length > 0) {
+                    return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+                }
+                return null;
+            } catch (error) {
+                console.error('Błąd geokodowania:', error);
+                return null;
+            }
+        };
+
+        /**
+         * Rysuje trasę i markery na mapie
+         */
+        const drawRouteOnMap = () => {
+            clearMapLayers();
+
+            // Rysuj szczegółową trasę, jeśli jest dostępna
+            if (state.routeGeometry) {
+                state.routeLayer = L.geoJSON(state.routeGeometry, {
+                    style: {
+                        color: '#3b82f6', // blue-500
+                        weight: 5,
+                        opacity: 0.8
+                    }
+                }).addTo(map);
+            }
+
+            // Dodaj markery z numerami
+            state.optimizedOrder.forEach((addr, index) => {
+                const icon = L.divIcon({
+                    className: 'custom-marker-icon',
+                    html: `<b>${index + 1}</b>`,
+                    iconSize: [35, 35],
+                    iconAnchor: [18, 18]
+                });
+                const marker = L.marker([addr.coords.lat, addr.coords.lon], { icon }).addTo(map);
+                marker.bindPopup(`<b>${index + 1}. ${addr.text}</b>`);
+                state.markers.push(marker);
+            });
+            
+            // Dopasuj widok mapy do granic trasy
+            if (state.routeLayer) {
+                map.fitBounds(state.routeLayer.getBounds(), { padding: [50, 50] });
+            } else if (state.markers.length > 0) {
+                 // Jeśli nie ma trasy, dopasuj do markerów
+                const markerGroup = new L.featureGroup(state.markers);
+                map.fitBounds(markerGroup.getBounds(), { padding: [50, 50] });
+            }
+        };
+
+        /**
+         * Główna funkcja obliczająca trasę
+         */
+        const handleCalculateRoute = async () => {
+            if (state.addresses.length < 2) return;
+            toggleLoader(true);
+            
+            // 1. Geokodowanie wszystkich adresów
+            const geocodePromises = state.addresses.map(async (addr) => {
+                if (!addr.coords) { // Geokoduj tylko jeśli brak współrzędnych
+                    addr.coords = await geocodeAddress(addr.text);
+                }
+                return addr;
+            });
+            
+            let geocodedAddresses = await Promise.all(geocodePromises);
+            geocodedAddresses = geocodedAddresses.filter(addr => addr.coords);
+
+            if (geocodedAddresses.length < 2) {
+                alert('Nie udało się znaleźć współrzędnych dla wystarczającej liczby adresów. Potrzebne są co najmniej 2.');
+                toggleLoader(false);
+                return;
+            }
+
+            // 2. Przygotowanie zapytania do OSRM API (Problem Komiwojażera)
+            const coordinatesString = geocodedAddresses.map(addr => `${addr.coords.lon},${addr.coords.lat}`).join(';');
+            const osrmUrl = `https://router.project-osrm.org/trip/v1/driving/${coordinatesString}?roundtrip=false&source=first&destination=last&overview=full&geometries=geojson`;
+
+            try {
+                // 3. Wywołanie OSRM API
+                const response = await fetch(osrmUrl);
+                const data = await response.json();
+
+                if (data.code !== 'Ok' || !data.waypoints || !data.trips) {
+                   throw new Error(data.message || 'Błąd API OSRM');
+                }
+                
+                // 4. Uporządkowanie adresów wg optymalnej kolejności
+                state.optimizedOrder = data.waypoints.map(waypoint => {
+                    return geocodedAddresses[waypoint.waypoint_index];
+                });
+
+                // 5. Zapisanie geometrii trasy
+                if (data.trips && data.trips.length > 0) {
+                    state.routeGeometry = data.trips[0].geometry;
+                }
+                
+                renderAddressList();
+                drawRouteOnMap();
+                updateButtonStates();
+
+            } catch (error) {
+                console.error('Błąd przy obliczaniu trasy:', error);
+                alert('Wystąpił błąd podczas obliczania trasy. Spróbuj ponownie.');
+                resetRoute();
+            } finally {
+                toggleLoader(false);
+            }
+        };
+
+        /**
+         * Pobiera aktualną pozycję użytkownika
+         * @returns {Promise<{lat: number, lon: number}>}
+         */
+        const getCurrentLocation = () => {
+            return new Promise((resolve, reject) => {
+                if (!navigator.geolocation) {
+                    reject(new Error("Geolokalizacja nie jest wspierana przez Twoją przeglądarkę."));
+                } else {
+                    // Timeout na wypadek, gdyby pobieranie lokalizacji trwało zbyt długo
+                    navigator.geolocation.getCurrentPosition(
+                        (position) => {
+                            resolve({
+                                lat: position.coords.latitude,
+                                lon: position.coords.longitude
+                            });
+                        },
+                        () => {
+                            reject(new Error("Nie można pobrać lokalizacji. Upewnij się, że udzielono pozwoleń."));
+                        },
+                        { timeout: 10000 }
+                    );
+                }
+            });
+        };
+
+        /**
+         * Otwiera obliczoną trasę w Google Maps, startując od bieżącej lokalizacji
+         */
+        const handleOpenGoogleMaps = async () => {
+            if (state.optimizedOrder.length < 1) return;
+            toggleLoader(true);
+
+            try {
+                // Spróbuj pobrać aktualną lokalizację
+                const currentLocation = await getCurrentLocation();
+                const origin = `${currentLocation.lat},${currentLocation.lon}`;
+                
+                const allPoints = state.optimizedOrder.map(addr => `${addr.coords.lat},${addr.coords.lon}`);
+                const destination = allPoints.pop();
+                const waypoints = allPoints;
+
+                const googleMapsUrl = new URL('https://www.google.com/maps/dir/');
+                googleMapsUrl.searchParams.append('api', '1');
+                googleMapsUrl.searchParams.append('origin', origin);
+                googleMapsUrl.searchParams.append('destination', destination);
+                if (waypoints.length > 0) {
+                    googleMapsUrl.searchParams.append('waypoints', waypoints.join('|'));
+                }
+                googleMapsUrl.searchParams.append('travelmode', 'driving');
+                
+                window.open(googleMapsUrl.toString(), '_blank');
+
+            } catch (error) {
+                // W przypadku błędu (np. odmowa dostępu), użyj starej metody
+                alert(error.message + "\n\nOtwieranie trasy od pierwszego punktu na liście.");
+                
+                const waypoints = state.optimizedOrder.map(addr => `${addr.coords.lat},${addr.coords.lon}`);
+                const origin = waypoints.shift();
+                const destination = waypoints.pop() || origin;
+
+                const googleMapsUrl = new URL('https://www.google.com/maps/dir/');
+                googleMapsUrl.searchParams.append('api', '1');
+                googleMapsUrl.searchParams.append('origin', origin);
+                googleMapsUrl.searchParams.append('destination', destination);
+                if(waypoints.length > 0) {
+                    googleMapsUrl.searchParams.append('waypoints', waypoints.join('|'));
+                }
+                googleMapsUrl.searchParams.append('travelmode', 'driving');
+
+                window.open(googleMapsUrl.toString(), '_blank');
+            } finally {
+                toggleLoader(false);
+            }
+        };
+
+        // --- Event Listeners ---
+        addressForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const addressText = addressInput.value.trim();
+            if (addressText) {
+                addAddress(addressText);
+                addressInput.value = '';
+                addressInput.focus();
+            }
+        });
+
+        calculateRouteBtn.addEventListener('click', handleCalculateRoute);
+        googleMapsBtn.addEventListener('click', handleOpenGoogleMaps);
+
+        // --- Inicjalizacja widoku ---
+        renderAddressList();
+    });
+    </script>
 </body>
 </html>
+
+
