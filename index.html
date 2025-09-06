@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Planer trasy - Listonosz</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="sidebar">
+    <h2>Planer trasy — Listonosz</h2>
+    <p class="small">Wpisz adresy, a aplikacja spróbuje znaleźć najkrótszą trasę (TSP) i wyświetli ją na mapie.</p>
+
+    <div class="addr-row">
+      <input id="address-input" placeholder="Wpisz adres (np. ulica, miasto)" />
+      <button id="add-btn" class="btn">Dodaj</button>
+    </div>
+
+    <div class="controls">
+      <button id="route-btn" class="btn btn-primary">Wyznacz najkrótszą trasę</button>
+      <button id="clear-btn" class="btn">Wyczyść</button>
+      <button id="export-gpx" class="btn">Eksport GPX</button>
+    </div>
+
+    <div>
+      <label><input type="checkbox" id="start-at-current" /> Rozpocznij od mojej lokalizacji (geolokacja)</label>
+    </div>
+
+    <div class="list">
+      <h3>Lista adresów</h3>
+      <ol id="addr-list"></ol>
+    </div>
+
+    <div class="route-details">
+      <h3>Szczegóły trasy</h3>
+      <div id="route-info" class="small">Brak wyznaczonej trasy.</div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
